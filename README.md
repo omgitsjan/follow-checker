@@ -12,8 +12,7 @@ Chrome extension (**Manifest V3**, **v1.4**) for follow relationships, local ana
 | **Relationships** | Following / Followers tiles; Mutual / Not back / You don’t follow |
 | **Analytics** | Doughnut charts from your list buckets (mutual / not back / not you) |
 | **Bots** | Heuristic “maybe bot” list (≥25 signals) with unfollow/remove actions |
-| **Posts** / **Admire** | Roadmap / coming soon |
-| **Settings** | Language EN/DE, safe or direct unfollow, open source, tip |
+| **Settings** | Language EN/DE, Safe or Direct mode for follow/unfollow/remove, more precise bot scores (off by default), open source, tip |
 
 > **Vibe-coded.** Built exploratively with AI — not production/enterprise software. Expect rough edges, website breaking changes, and no support guarantee.
 
@@ -47,11 +46,13 @@ That may conflict with **Meta Terms of Use**, especially where they prohibit:
 - limited features  
 - **account restriction or permanent ban**  
 
+The extension limits itself (see [Account safety limits](#account-safety-limits)), but a ban **cannot be ruled out**.
+
 **Recommendations:**
 
 - only use an account you can afford to risk  
 - do **not** mass-follow or mass-unfollow  
-- pause if you hit rate limits (e.g. HTTP 429)  
+- if Instagram limits or refuses a request, leave the account alone for a while, also on the website and in the app  
 - do not use this for spam, harassment, or commercial bulk abuse  
 
 This repo is **not** advice to circumvent ToS. You are responsible for complying with Meta rules, the website’s terms, and applicable law.
@@ -70,14 +71,37 @@ This repo is **not** advice to circumvent ToS. You are responsible for complying
 - **Analytics:** pie/doughnut charts from list buckets  
 - **Bots:** local heuristics with unfollow / remove-follower style actions where available  
 - Profile pictures (with fallback via the open website tab)  
-- **Safe unfollow** (default): opens the profile so you unfollow yourself. **Direct** (Instagram only, off by default) sends the unfollow from the extension  
+- **Safe mode** (default): follow, unfollow and remove only open the profile, you do it there yourself. **Direct** (Instagram only, off by default) sends the action from the extension, within the [limits](#account-safety-limits)  
 - **GitHub** and **Bluesky** lists, same mutual / not-back / you-don’t-follow view  
-- **Follow** on Instagram from relationship lists  
+- **Follow** on Instagram from relationship lists (Safe mode opens the profile, Direct mode sends it)  
 - Search and JSON export  
 - Last result cached locally in the browser  
 - **English** default UI + **German** in Settings  
-- Posts / Admire marked **coming soon**  
 - Everything local — **no** developer backend  
+
+---
+
+## Account safety limits
+
+These limits apply on **Instagram** and cannot be switched off. They are conservative values chosen by this project: Instagram publishes no safe numbers, so staying within them is **no guarantee** against action blocks or a ban. They mean fewer and slower requests; they do not hide the extension or imitate a person.
+
+| What | Limit |
+|------|-------|
+| Instagram answers with a rate limit, checkpoint, challenge or block | Stops at once, no retry and no other endpoint. Then **24 hours** without any Instagram API request from the extension |
+| Login required | Stops at once, no 24-hour pause |
+| Analysis | At least **60 minutes** after the last successful one, and at least **10 minutes** after the last start (a cancelled or failed one counts too) |
+| Loading lists | 2.5 seconds between pages, plus 15 seconds after every 10 pages |
+| Account size | No analysis above **20,000** following + followers together |
+| Follow / unfollow / remove (Direct mode) | At least **30 seconds** apart, at most **10 per hour** and **40 per 24 hours**, failed attempts included. Not while an analysis runs |
+| Extra profile lookups for the bot heuristics | **Off** by default. If you turn them on: at most 20 profiles per analysis, 3 seconds apart |
+
+- Opening the popup sends no Instagram API request. Your account is read from the cookies and the page that is already open. Profile pictures may still load from Instagram's image servers.  
+- A running analysis can be cancelled. A request already sent is still awaited, nothing new is sent.  
+- The limits are kept in the browser and survive a restart. They are shared by all Instagram tabs and accounts in the same browser profile.  
+- If the extension cannot read this stored state, it starts no analysis and sends no action.  
+- In **Safe** mode, follow, unfollow and remove only open the profile. The extension sends none of these actions itself.  
+
+GitHub and Bluesky are read through their public APIs and are not affected by these limits.
 
 ---
 
@@ -120,16 +144,17 @@ node scripts/package-zip.mjs
 ## Usage
 
 1. Stay logged in on Instagram, GitHub, or Bluesky (that tab open).  
-2. Start analysis and wait (large accounts take longer; requests are paced).  
+2. Start analysis and wait (large accounts take longer; requests are paced). On Instagram the next analysis is possible 60 minutes after a successful one, or 10 minutes after starting one that failed or was cancelled.  
 3. Use **Relationships** for tiles/tabs; **Analytics** for charts; **Bots** for heuristic flags.  
-4. **Settings → Unfollow → Safe** (default) opens the person’s page. Unfollow there yourself, then tap **Done** to update the list locally. **Direct** sends the unfollow only on Instagram.  
+4. **Settings → Follow, unfollow, remove → Safe** (default) opens the person’s page. Do it there yourself, then tap **Mark unfollowed**, **Mark removed** or **Mark followed** to update the list locally. **Direct** sends the action only on Instagram.  
 5. **Settings** → language EN/DE, GitHub, tip.  
-6. On errors (429, login, empty list): reload the site tab, wait, try again.  
+6. On login or empty-list errors: reload the site tab, then try again. After a rate limit or block on Instagram the extension pauses for 24 hours.  
 
 ---
 
 ## Changelog
 
+- **Unreleased** – Account safety on Instagram: stop at the first refusal and pause for 24 hours, limits for follow/unfollow/remove, 60 minutes between analyses (10 after a failed or cancelled one), slower list loading, 20,000-account cap, profile lookups off by default, no request when the popup opens, analyses can be cancelled. See [Account safety limits](#account-safety-limits).
 - **1.4.1** – Fix "Could not detect your account" on Instagram. Account detection now tries several sources in turn (ds_user_id cookie via the `cookies` permission when HttpOnly, Instagram's page modules and inline JSON, the viewer GraphQL query, the edit-profile form data, the profile GraphQL query) instead of relying on `/api/v1/users/{id}/info/`, which Instagram now rejects on the web ("useragent mismatch"). If only the account id can be found, the analysis still runs.
 - **1.4.0** – GitHub & Bluesky, Instagram page bridge, safe unfollow mode.
 
@@ -141,7 +166,7 @@ node scripts/package-zip.mjs
 |------|------|
 | `manifest.json` | MV3, host permissions for Instagram, GitHub, Bluesky |
 | `content.js` / `ig-bridge.js` | Instagram session: account detection, lists, optional direct follow/unfollow |
-| `background.js` | Reads only `ds_user_id` / `csrftoken` for instagram.com when they are HttpOnly (`cookies` permission) |
+| `background.js` | Reads only `ds_user_id` / `csrftoken` for instagram.com when they are HttpOnly (`cookies` permission); coordinates analyses across tabs and enforces the Instagram safety limits |
 | `github.js` / `bluesky.js` | Lists for those sites. Unfollow always opens the profile |
 | `platforms.js` | Which open tab the popup talks to |
 | `popup.*` | UI: sections, tiles, charts, bots, settings |
@@ -151,7 +176,7 @@ node scripts/package-zip.mjs
 | `docs/V1.2-CONCEPT.md` | v1.2 product concept notes |
 | `store/` | Chrome Web Store assets & form answers |
 
-Data stays in the browser (`chrome.storage.local` for language, the last result per site, and analysis status / last error).
+Data stays in the browser (`chrome.storage.local` for language, the last result per site, analysis status / last error, and the Instagram safety state).
 
 ---
 
@@ -159,7 +184,7 @@ Data stays in the browser (`chrome.storage.local` for language, the last result 
 
 - Website API/DOM changes can break the extension overnight  
 - Rate limits / action blocks are possible  
-- Very large accounts mean long runtimes  
+- Large accounts mean long runtimes; above 20,000 following + followers together there is no Instagram analysis  
 - No multi-account manager, no background auto-unfollow bot  
 
 ---

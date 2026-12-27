@@ -5,37 +5,37 @@ Each free-text field max 1000 characters. Privacy URL max 2048.
 
 1) Single purpose description
 -----------------------------
-This extension has a single purpose: help users review follow relationships on instagram.com in the browser. It compares the logged-in user's following and followers lists and shows mutual follows, accounts that do not follow back, and followers the user does not follow, plus full following/followers lists. Users may optionally follow or unfollow from those results. Unofficial; not affiliated with Meta. It does not provide any unrelated features (no feed reader, ads, or unrelated products).
+This extension has a single purpose: help users review their follow relationships on instagram.com, github.com and bsky.app in the browser. It compares the logged-in user's following and followers lists and shows mutual follows, accounts that do not follow back, and followers the user does not follow, plus the full lists and charts and bot hints based on them. To follow, unfollow or remove someone it opens the profile; on Instagram only, users can turn on sending a single action directly. Unofficial; not affiliated with Meta, GitHub or Bluesky. It does not provide any unrelated features (no feed reader, ads, or tracking).
 
-(~495 chars)
+(~629 chars)
 
 
 2) Justification for activeTab
 ------------------------------
-activeTab is used so the extension can message the currently open instagram.com tab when the user starts an analysis or triggers follow/unfollow. This targets the existing website page context with the user's login session instead of controlling unrelated sites. Without tab interaction, the extension cannot load relationship lists in the user's session.
+activeTab is used so the extension can message the currently open instagram.com, github.com or bsky.app tab when the user starts or cancels an analysis or triggers a follow/unfollow action. This targets the content script of the open page instead of controlling unrelated sites. Without tab interaction, the extension cannot tell which site and account to load relationship lists for.
 
-(~355 chars)
+(~384 chars)
 
 
 3) Justification for scripting
 ------------------------------
-scripting is required to inject or ensure the content script on instagram.com when needed (for example if that site was already open before install). The script only loads follow relationships via the web session and performs follow/unfollow actions the user explicitly starts. It is not used on other sites or for background tracking.
+scripting is required to inject or ensure the content script on instagram.com, github.com or bsky.app when needed (for example if the site was already open before install). The script only loads follow relationships and, on Instagram, performs follow/unfollow/remove actions the user explicitly starts. It is not used on other sites or for background tracking.
 
-(~335 chars)
+(~360 chars)
 
 
 4) Justification for storage
 ----------------------------
-storage (chrome.storage.local) keeps only on-device preferences and cache: UI language (EN/DE) and optionally the last analysis result so the popup can show it again after closing. Data is not uploaded to developer servers. Without storage, language and last results would reset every time.
+storage (chrome.storage.local) keeps data only on the user's device: settings (language, Safe/Direct, more precise bot scores), reminders about profiles the user opened to follow/unfollow, the last result per site, the analysis status with the last error message so a reopened popup can show it, and a safety state for Instagram: until when the extension pauses after a refusal and why, times of sent actions (not the target account), and the last analysis start and finish. This keeps the request limits working across tabs and after a restart. None of this data is uploaded to developer servers.
 
-(~290 chars)
+(~597 chars)
 
 
 5) Justification for host permission
 ------------------------------------
-Host access to https://www.instagram.com/* (and related image CDNs) is required to load following/followers lists with the logged-in instagram.com web session and to display profile pictures. Content scripts and requests are limited to this website use case; the extension does not request broad access to arbitrary websites. Without that host access the single purpose cannot work.
+Host access is limited to the three supported sites. www.instagram.com: load lists with the logged-in web session and send actions the user starts. *.cdninstagram.com and *.fbcdn.net: show profile pictures. github.com and api.github.com: detect the logged-in user and load public follower/following lists. bsky.app and public.api.bsky.app: the same for Bluesky. The extension does not request access to arbitrary websites. Without these hosts the single purpose cannot work.
 
-(~382 chars)
+(~474 chars)
 
 
 5b) Justification for cookies (added in 1.4.1)

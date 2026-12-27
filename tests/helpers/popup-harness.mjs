@@ -118,9 +118,10 @@ export function createDocument() {
   return doc;
 }
 
-export async function loadPopup({ storageInitial = {}, storage, tabs = [{ id: 7, url: "https://www.instagram.com/" }], onTabMessage, clock } = {}) {
+export async function loadPopup({ storageInitial = {}, storage, session, tabs = [{ id: 7, url: "https://www.instagram.com/" }], onTabMessage, clock } = {}) {
   clock ||= new FakeClock();
   storage ||= createStorage({ initial: storageInitial });
+  session ||= createStorage(); // chrome.storage.session
   const document = createDocument();
   const runtimeListeners = [];
   const tabMessages = [];
@@ -134,7 +135,7 @@ export async function loadPopup({ storageInitial = {}, storage, tabs = [{ id: 7,
       sendMessage: async (msg) => (String(msg?.type || "").startsWith("FC_") ? bus.send(msg, popupSender) : undefined),
       getURL: (p) => `chrome-extension://test/${p}`,
     },
-    storage: { local: storage },
+    storage: { local: storage, session },
     tabs: {
       async query(q) {
         if (q.active) return tabs.slice(0, 1);
@@ -147,7 +148,10 @@ export async function loadPopup({ storageInitial = {}, storage, tabs = [{ id: 7,
       },
       async sendMessage(tabId, msg) {
         tabMessages.push({ tabId, msg: structuredClone(msg) });
-        if (msg.type === "PING") return { ok: true, platform: "instagram" };
+        if (msg.type === "PING") {
+          const url = tabs.find((t) => t.id === tabId)?.url || "";
+          return { ok: true, platform: /github/.test(url) ? "github" : /bsky/.test(url) ? "bluesky" : "instagram" };
+        }
         if (onTabMessage) return onTabMessage(msg, tabId);
         if (msg.type === "GET_ME") return { ok: false };
         return { ok: false, error: "no handler" };
@@ -190,10 +194,15 @@ export async function loadPopup({ storageInitial = {}, storage, tabs = [{ id: 7,
     vm.runInContext(fs.readFileSync(path.join(ROOT, file), "utf8"), ctx, { filename: file });
   }
   await flush(40);
-  const run = (expr) => vm.runInContext(expr, ctx);
+  // Arrays built inside the vm have another realm's prototype; copy them into
+  // this one so assert's strict comparisons compare the contents.
+  const run = (expr) => {
+    const value = vm.runInContext(expr, ctx);
+    return Array.isArray(value) ? Array.from(value) : value;
+  };
   const deliver = async (msg) => {
     for (const fn of runtimeListeners) fn(structuredClone(msg), {}, () => {});
     await flush(40);
   };
-  return { ctx, run, document, storage, chrome, clock, bus, tabMessages, created, deliver, $: (id) => document.getElementById(id) };
+  return { ctx, run, document, storage, session, chrome, clock, bus, tabMessages, created, deliver, $: (id) => document.getElementById(id) };
 }

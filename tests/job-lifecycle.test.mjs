@@ -113,6 +113,7 @@ test("only one job at a time: ANALYZE and FETCH_OWN_POSTS are refused while a jo
   assert.equal(posts.busy, true);
   assert.equal(postsRequests, 0);
   await runToResult(env);
+  await env.clock.advance(10 * 60_000); // minimum gap after any started Instagram analysis
   const third = await env.chrome.dispatch({ type: "ANALYZE" });
   assert.equal(third.started, true, "guard released after the job ended");
   await runToResult(env, 2);

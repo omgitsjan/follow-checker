@@ -1,8 +1,8 @@
 Follow Checker – relationships, charts & bots
 
-Find mutual follows, people who don’t follow you back, and followers you don’t follow yet — plus local analytics charts and bot-style heuristics. Free, open source, session-only in Chrome. No official API keys. No paid unlock. No data sent to our servers.
+Find mutual follows, people who don’t follow you back, and followers you don’t follow yet — plus local analytics charts and bot-style heuristics. Free, open source, session-only in Chrome. No API keys needed. No paid unlock. No data sent to our servers.
 
-Unofficial independent tool. Not affiliated with, endorsed by, or sponsored by Meta or related companies. Works on the Instagram website while you are logged in.
+Unofficial independent tool. Not affiliated with, endorsed by, or sponsored by Meta or related companies. Works on Instagram, GitHub and Bluesky in the browser while you are logged in there.
 
 
 ═══════════════════════════════════════
@@ -17,30 +17,31 @@ Follow Checker compares your Following list with your Followers list and organiz
 
 From the lists you can:
 • Open any profile with one click
-• Unfollow accounts that don’t follow you back
-• Follow accounts that follow you (private accounts may show as “Requested”)
+• Unfollow accounts that don’t follow you back, and follow accounts that follow you
+  – Safe (default): the extension only opens the profile, you do it there yourself
+  – Direct (Instagram only, off by default): the extension sends the action, within fixed limits
 • Search by username
 • Export results as JSON for your own records
 
 Also includes:
 • Analytics – doughnut/pie charts from your list buckets (mutual / not back / not you)
 • Bots – local heuristic signals with optional actions
-• Posts / Admire – marked coming soon
+• More precise bot scores (Instagram only, off by default) – looks up to 20 extra profiles per analysis
 
 Profile pictures are shown when available. Your last analysis can be restored when you reopen the extension.
 
 
 ═══════════════════════════════════════
-HOW IT WORKS (NO OFFICIAL API)
+HOW IT WORKS
 ═══════════════════════════════════════
 
-This extension does not use an official Graph API and does not require Meta developer apps or tokens.
+For Instagram, this extension does not use the official Graph API and does not require Meta developer apps or tokens. GitHub and Bluesky are read through their public APIs.
 
 While you are logged into instagram.com in Chrome, it uses the same kind of browser session requests the website already makes to load follower/following lists. Comparison and display happen locally in your browser.
 
 • No account password is collected by this extension
 • No analysis data is uploaded to the developer’s servers
-• Language preference and last results are stored only in Chrome’s local extension storage on your device
+• Settings, the last result per site, analysis status and the Instagram safety state are stored only in Chrome’s local extension storage on your device
 
 
 ═══════════════════════════════════════
@@ -48,16 +49,18 @@ HOW TO USE
 ═══════════════════════════════════════
 
 1. Install the extension from the Chrome Web Store
-2. Open https://www.instagram.com and log in
+2. Open instagram.com, github.com or bsky.app and log in
 3. Click the Follow Checker icon
 4. Press “Start analysis” and wait for both lists to load
 5. Browse the three tabs, search, export, or follow/unfollow as needed
 
 Tips:
-• Keep the instagram.com tab open while analyzing
+• Keep the website tab open while analyzing
 • Large accounts take longer (the extension pages results with short pauses to reduce rate limits)
-• If the website returns an error or rate limit (e.g. 429), wait a few minutes and try again
-• Use Settings (gear icon) to switch language English/Deutsch, open the source code, or tip the developer
+• Instagram limits to protect your account: 60 minutes between a successful analysis and the next one, at least 10 minutes after any start, no analysis above 20,000 following + followers together
+• If Instagram limits or refuses a request, the extension stops at once and pauses for 24 hours
+• These limits are conservative values of our own. Instagram publishes no safe numbers, and a ban cannot be ruled out
+• Use Settings (gear icon) to switch language English/Deutsch, choose Safe or Direct, turn on more precise bot scores, open the source code, or tip the developer
 
 
 ═══════════════════════════════════════
@@ -67,7 +70,8 @@ FEATURES
 ✓ Three relationship lists: mutual / not following back / you don’t follow
 ✓ Analytics charts from list data
 ✓ Bot heuristics with optional unfollow/remove-style actions
-✓ Follow and unfollow actions from the popup
+✓ Follow, unfollow and remove through the opened profile (Safe), or optionally direct on Instagram
+✓ Fixed limits and pauses for Instagram
 ✓ Profile pictures with fallback loading
 ✓ Search within each list
 ✓ JSON export
@@ -82,8 +86,9 @@ PRIVACY
 ═══════════════════════════════════════
 
 Permissions are limited to what the extension needs:
-• Access to instagram.com (and related image CDNs) so it can read list data and show avatars while you are logged in
-• Storage for language preference and the last local analysis result
+• Access to instagram.com (and related image CDNs), github.com, api.github.com, bsky.app and public.api.bsky.app so it can read list data and show avatars
+• Storage for settings (language, Safe/Direct, more precise bot scores), reminders about opened profiles, the last result per site, analysis status with the last error message, and the Instagram safety state (pause, times of actions, last analysis start and finish)
+• Cookies: reads only ds_user_id and csrftoken on instagram.com to know which account is logged in; they are not stored
 • Active tab / scripting so the extension can talk to the open website tab
 
 We do not run a backend that receives your follower lists. Use of the Instagram website remains between you and Meta under their policies.

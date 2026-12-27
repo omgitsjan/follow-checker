@@ -15,6 +15,18 @@ export function igRouter({ lists = {}, overrides } = {}) {
   return async (url) => {
     const custom = overrides ? await overrides(url) : undefined;
     if (custom) return custom;
+    if (url.endsWith("/graphql/query")) {
+      return jsonResponse({
+        data: {
+          user: {
+            pk: ME.id,
+            username: ME.username,
+            follower_count: lists.followers?.length ?? 0,
+            following_count: lists.following?.length ?? 0,
+          },
+        },
+      });
+    }
     if (url.includes("graphql/query/?query_hash=")) {
       return jsonResponse({ data: { user: { id: ME.id, username: ME.username } } });
     }

@@ -68,7 +68,7 @@
     </header>
 
     <!-- Settings full page (header gear becomes × to close) -->
-    <div id="settingsPanel" class="settings-page hidden" role="dialog" aria-labelledby="settingsTitle">
+    <div id="settingsPanel" class="settings-page hidden" role="region" aria-labelledby="settingsTitle">
       <div class="settings-page-inner">
         <div class="settings-head">
           <h2 id="settingsTitle" data-i18n="settingsTitle">Settings</h2>
@@ -76,9 +76,9 @@
 
         <div class="settings-scroll">
           <div class="settings-block">
-            <label class="settings-label" for="langSelect" data-i18n="language">Language</label>
-            <div class="lang-switch" role="group" aria-label="Language">
-              <button type="button" class="lang-btn active" data-lang="en" id="langEn">
+            <span class="settings-label" id="langLabel" data-i18n="language">Language</span>
+            <div class="lang-switch" role="group" aria-labelledby="langLabel">
+              <button type="button" class="lang-btn active" data-lang="en" id="langEn" aria-pressed="true" lang="en">
                 <span class="lang-flag" aria-hidden="true">
                   <svg class="flag-svg" viewBox="0 0 60 40" xmlns="http://www.w3.org/2000/svg">
                     <rect width="60" height="40" fill="#012169"/>
@@ -90,7 +90,7 @@
                 </span>
                 <span>English</span>
               </button>
-              <button type="button" class="lang-btn" data-lang="de" id="langDe">
+              <button type="button" class="lang-btn" data-lang="de" id="langDe" aria-pressed="false" lang="de">
                 <span class="lang-flag" aria-hidden="true">
                   <svg class="flag-svg" viewBox="0 0 60 40" xmlns="http://www.w3.org/2000/svg">
                     <rect width="60" height="13.33" y="0" fill="#000"/>
@@ -104,16 +104,26 @@
           </div>
 
           <div class="settings-block">
-            <span class="settings-label" data-i18n="unfollowMode">Unfollow</span>
-            <div class="lang-switch" role="group" data-i18n-title="unfollowMode" title="Unfollow">
-              <button type="button" class="mode-btn active" data-unfollow-mode="safe" id="unfollowSafe">
+            <span class="settings-label" id="actionModeLabel" data-i18n="actionMode">Follow, unfollow, remove</span>
+            <div class="lang-switch" role="group" aria-labelledby="actionModeLabel" aria-describedby="unfollowModeHelp">
+              <button type="button" class="mode-btn active" data-unfollow-mode="safe" id="unfollowSafe" aria-pressed="true">
                 <span data-i18n="unfollowSafe">Safe</span>
               </button>
-              <button type="button" class="mode-btn" data-unfollow-mode="direct" id="unfollowDirect">
+              <button type="button" class="mode-btn" data-unfollow-mode="direct" id="unfollowDirect" aria-pressed="false">
                 <span data-i18n="unfollowDirect">Direct</span>
               </button>
             </div>
             <p class="settings-help" id="unfollowModeHelp"></p>
+          </div>
+
+          <div class="settings-block">
+            <label class="toggle-row" for="detailedBotScores">
+              <input type="checkbox" id="detailedBotScores" aria-describedby="detailedBotScoresHelp" />
+              <span data-i18n="detailedBotScores">More precise bot scores</span>
+            </label>
+            <p class="settings-help" id="detailedBotScoresHelp" data-i18n="detailedBotScoresHelp">
+              Looks up to 20 extra profiles per analysis. That is a higher risk for your account. Instagram only.
+            </p>
           </div>
 
           <div class="settings-block">
@@ -147,206 +157,193 @@
               </span>
             </a>
           </div>
+          <p class="settings-about" id="footerText" data-i18n="footer">
+            Unofficial. Lists use your logged-in session. No external servers.
+          </p>
         </div>
       </div>
     </div>
 
     <div id="appMain" class="app-main">
-    <section class="controls" id="mainControls">
-      <button id="startBtn" class="btn primary" type="button" data-i18n="startAnalysis">
-        Start analysis
-      </button>
-      <p class="section-hint controls-hint" data-i18n="globalAnalysisHint">
-        One analysis fills Relationships, Analytics and Bots. Posts &amp; Admire are coming soon.
-      </p>
-      <p id="status" class="status" role="status" data-i18n-html="statusIdle">
-        Open <strong>instagram.com</strong> (logged in) and start the analysis.
-      </p>
-      <div id="progressWrap" class="progress-wrap hidden">
-        <div class="progress-bar"><div id="progressFill" class="progress-fill"></div></div>
-        <p id="progressText" class="progress-text"></p>
-      </div>
-    </section>
+      <section class="controls" id="mainControls">
+        <div class="control-row">
+          <div id="resultInfo" class="result-info hidden">
+            <p id="resultMeta" class="result-meta"></p>
+            <p id="accountHint" class="account-hint hidden" role="status"></p>
+          </div>
+          <button id="startBtn" class="btn primary" type="button" data-i18n="startAnalysis">
+            Start analysis
+          </button>
+        </div>
+        <div id="progressWrap" class="progress-wrap hidden">
+          <div class="progress-row">
+            <div
+              id="progressBar"
+              class="progress-bar"
+              role="progressbar"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              data-i18n-aria="progressLabel"
+              aria-label="Analysis progress"
+            >
+              <div id="progressFill" class="progress-fill"></div>
+            </div>
+            <button id="cancelBtn" class="btn ghost hidden" type="button" data-i18n="cancel">Cancel</button>
+          </div>
+          <p id="progressText" class="progress-text"></p>
+          <p id="progressNote" class="progress-note"></p>
+        </div>
+      </section>
 
-    <!-- Tip / confirm popover -->
-    <div id="tipModal" class="tip-modal hidden" role="dialog" aria-modal="true" aria-labelledby="tipModalTitle">
+      <div id="sectionNav" class="section-nav" role="tablist" data-i18n-aria="sectionsLabel" aria-label="Sections">
+        <button type="button" class="section-btn active" role="tab" id="nav-relationships" data-section="relationships" aria-controls="section-relationships" aria-selected="true" data-i18n="navRelationships">
+          Relationships
+        </button>
+        <button type="button" class="section-btn" role="tab" id="nav-analytics" data-section="analytics" aria-controls="section-analytics" aria-selected="false" tabindex="-1" data-i18n="navAnalytics">
+          Analytics
+        </button>
+        <button type="button" class="section-btn" role="tab" id="nav-bots" data-section="bots" aria-controls="section-bots" aria-selected="false" tabindex="-1" data-i18n="navBots">
+          Bots
+        </button>
+      </div>
+
+      <!-- Relationships section -->
+      <div id="section-relationships" class="section-body" role="tabpanel" aria-labelledby="nav-relationships">
+        <div id="firstRun" class="first-run">
+          <h2 data-i18n="firstRunTitle">Who doesn’t follow you back?</h2>
+          <ol class="first-run-steps">
+            <li>
+              <span data-i18n="firstRunStep1">Open a site and log in:</span>
+              <span class="first-run-links">
+                <a class="btn ghost" href="https://www.instagram.com/" target="_blank" rel="noopener noreferrer">Instagram</a>
+                <a class="btn ghost" href="https://github.com/" target="_blank" rel="noopener noreferrer">GitHub</a>
+                <a class="btn ghost" href="https://bsky.app/" target="_blank" rel="noopener noreferrer">Bluesky</a>
+              </span>
+            </li>
+            <li data-i18n="firstRunStep2">Stay on that tab, open Follow Checker again and tap “Start analysis”.</li>
+            <li data-i18n="firstRunStep3">Leave the tab open until the lists are ready. This is slow on purpose, to protect your account.</li>
+          </ol>
+        </div>
+
+        <div class="tabs hidden" id="tabs" role="tablist" data-i18n-aria="listsLabel" aria-label="Lists">
+          <button type="button" class="tab active" data-tab="notBack" role="tab" id="tab-notBack" aria-controls="panel-notBack" aria-selected="true">
+            <span data-i18n="tabNotBack">Not following back</span>
+            <span class="badge warn" id="badgeNotBack">0</span>
+          </button>
+          <button type="button" class="tab" data-tab="notMe" role="tab" id="tab-notMe" aria-controls="panel-notMe" aria-selected="false" tabindex="-1">
+            <span data-i18n="tabNotMe">You don’t follow</span>
+            <span class="badge info" id="badgeNotMe">0</span>
+          </button>
+          <button type="button" class="tab" data-tab="mutual" role="tab" id="tab-mutual" aria-controls="panel-mutual" aria-selected="false" tabindex="-1">
+            <span data-i18n="tabMutual">Mutual</span>
+            <span class="badge" id="badgeMutual">0</span>
+          </button>
+          <button type="button" class="tab" data-tab="following" role="tab" id="tab-following" aria-controls="panel-following" aria-selected="false" tabindex="-1">
+            <span data-i18n="following">Following</span>
+            <span class="badge plain" id="statFollowing">0</span>
+          </button>
+          <button type="button" class="tab" data-tab="followers" role="tab" id="tab-followers" aria-controls="panel-followers" aria-selected="false" tabindex="-1">
+            <span data-i18n="followers">Followers</span>
+            <span class="badge plain" id="statFollowers">0</span>
+          </button>
+        </div>
+
+        <div class="search-row hidden" id="searchRow">
+          <input
+            id="searchInput"
+            type="search"
+            data-i18n-placeholder="searchPlaceholder"
+            data-i18n-aria="searchLabel"
+            placeholder="Search username…"
+            aria-label="Search this list"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <button
+            id="exportBtn"
+            class="btn ghost"
+            type="button"
+            data-i18n="export"
+            data-i18n-title="exportTitle"
+            title="Export as JSON"
+          >
+            Export
+          </button>
+        </div>
+
+        <div id="panels" class="panels hidden">
+          <section id="panel-notBack" class="panel active" role="tabpanel" aria-labelledby="tab-notBack"></section>
+          <section id="panel-notMe" class="panel" role="tabpanel" aria-labelledby="tab-notMe" hidden></section>
+          <section id="panel-mutual" class="panel" role="tabpanel" aria-labelledby="tab-mutual" hidden></section>
+          <section id="panel-following" class="panel" role="tabpanel" aria-labelledby="tab-following" hidden></section>
+          <section id="panel-followers" class="panel" role="tabpanel" aria-labelledby="tab-followers" hidden></section>
+        </div>
+      </div>
+
+      <!-- Analytics: charts from relationship data only -->
+      <div id="section-analytics" class="section-body hidden" role="tabpanel" aria-labelledby="nav-analytics">
+        <p class="section-hint" data-i18n="analyticsHint">
+          Charts from your last analysis lists only, no extra profile lookups.
+        </p>
+        <div class="panels">
+          <div id="panel-analytics" class="panel charts-panel" tabindex="0" role="group" data-i18n-aria="navAnalytics" aria-label="Analytics">
+            <div id="analyticsSummary" class="metric-grid"></div>
+            <div id="analyticsCharts"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bots section -->
+      <div id="section-bots" class="section-body hidden" role="tabpanel" aria-labelledby="nav-bots">
+        <p class="section-hint" data-i18n-html="botsHint">
+          <strong>Heuristic only</strong>, not proof of bots.
+        </p>
+        <div class="search-row hidden" id="botSearchRow">
+          <input
+            id="botSearchInput"
+            type="search"
+            data-i18n-placeholder="searchPlaceholder"
+            data-i18n-aria="botSearchLabel"
+            placeholder="Search username…"
+            aria-label="Search suspected bots"
+            autocomplete="off"
+            spellcheck="false"
+          />
+        </div>
+        <div class="panels">
+          <div id="panel-bots" class="panel"></div>
+        </div>
+      </div>
+
+      <!-- Messages sit below the lists, so new text never moves the rows -->
+      <div id="messageBar" class="message-bar hidden">
+        <p id="status" class="status" role="status"></p>
+        <button id="undoBtn" class="btn ghost hidden" type="button" data-i18n="undo">Undo</button>
+      </div>
+    </div>
+
+    <!-- Re-run confirmation -->
+    <div id="tipModal" class="tip-modal hidden" role="dialog" aria-modal="true" aria-labelledby="tipModalTitle" aria-describedby="tipModalBody">
       <div class="tip-modal-card">
-        <h2 id="tipModalTitle" data-i18n="tipModalTitle">Quick note</h2>
-        <p id="tipModalBody" class="tip-modal-body" data-i18n-html="tipModalBody">
-          You’re running this again on your own responsibility. If the tool helps you, a small tip is appreciated ♥
+        <h2 id="tipModalTitle" data-i18n="tipModalTitle">Run the analysis again?</h2>
+        <p id="tipModalBody" class="tip-modal-body" data-i18n="tipModalBody">
+          Every run loads your full lists again.
         </p>
         <div class="tip-modal-actions">
+          <button type="button" id="tipModalContinue" class="btn primary" data-i18n="tipModalContinue">Run again</button>
+          <button type="button" id="tipModalCancel" class="btn ghost" data-i18n="cancel">Cancel</button>
           <a
             id="tipModalTip"
-            class="btn primary"
+            class="text-link"
             href="https://www.paypal.com/paypalme/IanPRTZ"
             target="_blank"
             rel="noopener noreferrer"
-            data-i18n="tipMe"
-            >Tip me</a
+            data-i18n="tipModalTip"
+            >Like the tool? Leave a tip</a
           >
-          <button type="button" id="tipModalContinue" class="btn ghost" data-i18n="tipModalContinue">
-            Continue anyway
-          </button>
-          <button type="button" id="tipModalCancel" class="btn ghost" data-i18n="close">Cancel</button>
         </div>
       </div>
     </div>
-
-    <!-- Primary sections (v1.2) -->
-    <nav id="sectionNav" class="section-nav hidden" role="tablist" aria-label="Sections">
-      <button type="button" class="section-btn active" data-section="relationships" data-i18n="navRelationships">
-        Relationships
-      </button>
-      <button type="button" class="section-btn" data-section="analytics" data-i18n="navAnalytics">
-        Analytics
-      </button>
-      <button type="button" class="section-btn" data-section="bots" data-i18n="navBots">
-        Bots
-      </button>
-      <button type="button" class="section-btn" data-section="liked" data-i18n="navPosts">
-        Posts
-      </button>
-      <button
-        type="button"
-        class="section-btn"
-        data-section="admire"
-        id="navAdmire"
-        data-i18n="navAdmire"
-      >
-        Admire
-      </button>
-    </nav>
-
-    <!-- Relationships section -->
-    <div id="section-relationships" class="section-body">
-      <section id="stats" class="stats stats-two hidden" role="tablist" aria-label="Lists">
-        <button type="button" class="stat stat-btn" data-tab="following" id="tileFollowing" role="tab" aria-selected="false" data-i18n-title="viewFollowing" title="Show full following list">
-          <span id="statFollowing">0</span>
-          <label data-i18n="following">Following</label>
-        </button>
-        <button type="button" class="stat stat-btn" data-tab="followers" id="tileFollowers" role="tab" aria-selected="false" data-i18n-title="viewFollowers" title="Show full followers list">
-          <span id="statFollowers">0</span>
-          <label data-i18n="followers">Followers</label>
-        </button>
-      </section>
-
-      <nav class="tabs hidden" id="tabs" role="tablist">
-        <button class="tab active" data-tab="mutual" role="tab" aria-selected="true">
-          <span data-i18n="tabMutual">Mutual</span>
-          <span class="badge" id="badgeMutual">0</span>
-        </button>
-        <button class="tab" data-tab="notBack" role="tab" aria-selected="false">
-          <span data-i18n="tabNotBack">Not following back</span>
-          <span class="badge warn" id="badgeNotBack">0</span>
-        </button>
-        <button class="tab" data-tab="notMe" role="tab" aria-selected="false">
-          <span data-i18n="tabNotMe">You don’t follow</span>
-          <span class="badge info" id="badgeNotMe">0</span>
-        </button>
-      </nav>
-
-      <div class="search-row hidden" id="searchRow">
-        <input
-          id="searchInput"
-          type="search"
-          data-i18n-placeholder="searchPlaceholder"
-          placeholder="Search username…"
-          autocomplete="off"
-          spellcheck="false"
-        />
-        <button
-          id="exportBtn"
-          class="btn ghost"
-          type="button"
-          data-i18n="export"
-          data-i18n-title="exportTitle"
-          title="Export as JSON"
-        >
-          Export
-        </button>
-      </div>
-
-      <main id="panels" class="panels hidden">
-        <section id="panel-following" class="panel" role="tabpanel" hidden></section>
-        <section id="panel-followers" class="panel" role="tabpanel" hidden></section>
-        <section id="panel-mutual" class="panel active" role="tabpanel"></section>
-        <section id="panel-notBack" class="panel" role="tabpanel" hidden></section>
-        <section id="panel-notMe" class="panel" role="tabpanel" hidden></section>
-      </main>
-    </div>
-
-    <!-- Analytics: charts from relationship data only -->
-    <div id="section-analytics" class="section-body hidden">
-      <p class="section-hint" data-i18n="analyticsHint">
-        Charts from your last analysis lists — no extra profile lookups.
-      </p>
-      <div id="analyticsSummary" class="metric-grid"></div>
-      <main class="panels panels-always">
-        <section id="panel-analytics" class="panel charts-panel"></section>
-      </main>
-    </div>
-
-    <!-- Bots section -->
-    <div id="section-bots" class="section-body hidden">
-      <p class="section-hint" data-i18n-html="botsHint">
-        <strong>Heuristic only</strong> — not proof of bots. Sorted by risk score among your followers.
-      </p>
-      <div class="search-row" id="botSearchRow">
-        <input
-          id="botSearchInput"
-          type="search"
-          data-i18n-placeholder="searchPlaceholder"
-          placeholder="Search username…"
-          autocomplete="off"
-          spellcheck="false"
-        />
-      </div>
-      <main class="panels panels-always">
-        <section id="panel-bots" class="panel"></section>
-      </main>
-    </div>
-
-    <!-- Posts — coming soon -->
-    <div id="section-liked" class="section-body hidden">
-      <div class="coming-soon">
-        <div class="coming-soon-badge" data-i18n="comingSoon">Coming soon</div>
-        <h3 data-i18n="postsComingTitle">Post insights</h3>
-        <p data-i18n="postsComingBody">
-          Ranking your posts by likes/comments and seeing who likes you most often.
-        </p>
-        <ul class="coming-soon-list">
-          <li data-i18n="postsSoon1">Your posts ranked by engagement</li>
-          <li data-i18n="postsSoon2">Top fans by how many of your posts they liked</li>
-          <li data-i18n="postsSoon3">Recency-aware ranking when like counts are equal</li>
-        </ul>
-      </div>
-    </div>
-
-    <!-- Admire — coming soon -->
-    <div id="section-admire" class="section-body hidden">
-      <div class="coming-soon">
-        <div class="coming-soon-badge" data-i18n="comingSoon">Coming soon</div>
-        <h3 data-i18n="admireComingTitle">Admirers &amp; silent viewers</h3>
-        <p data-i18n="admireComingBody">
-          See who watches you without always following — via session-only story &amp; highlight data when the website allows it.
-        </p>
-        <ul class="coming-soon-list">
-          <li data-i18n="admireSoon1">Current story viewers (who watched your active stories)</li>
-          <li data-i18n="admireSoon2">Highlight viewers (who watched story highlights)</li>
-          <li data-i18n="admireSoon3">People who view/like you but don’t follow (when lists are available without extra API keys)</li>
-          <li data-i18n="admireSoon4">Repeat viewers ranked higher than one-time visitors</li>
-        </ul>
-      </div>
-    </div>
-
-    <footer class="footer">
-      <p id="footerText" data-i18n="footer">
-        Unofficial. Profile pics &amp; follow/unfollow use your browser session. No external servers.
-        Private accounts → “Requested” instead of instant follow.
-      </p>
-    </footer>
-    </div><!-- /#appMain -->
 
     <script src="i18n.js"></script>
     <script src="analytics.js"></script>

@@ -5,8 +5,31 @@
 if (!globalThis.__fcSharedBoot) {
   globalThis.__fcSharedBoot = true;
 
+  /** Wait `ms`; ends right away with an error when the running job is cancelled. */
   globalThis.fcSleep = function fcSleep(ms) {
-    return new Promise((resolve) => setTimeout(resolve, ms));
+    return fcJobs.pause(ms);
+  };
+
+  /**
+   * Error with machine-readable details for the popup (`code`, `until`, `reason`).
+   * `stop` = nothing else may be sent after it: no retry, no other endpoint.
+   */
+  globalThis.fcMakeError = function fcMakeError(message, { code, until, reason, stop = true } = {}) {
+    const err = new Error(message);
+    if (code) err.code = code;
+    if (Number.isFinite(until)) err.until = until;
+    if (reason) err.reason = reason;
+    if (stop) err.stop = true;
+    return err;
+  };
+
+  /** Failure part of a message: { error, code?, until?, reason? }. */
+  globalThis.fcFailure = function fcFailure(err) {
+    const out = { error: err?.message || String(err) };
+    if (typeof err?.code === "string") out.code = err.code;
+    if (Number.isFinite(err?.until)) out.until = err.until;
+    if (typeof err?.reason === "string") out.reason = err.reason;
+    return out;
   };
 
   /**
@@ -18,6 +41,7 @@ if (!globalThis.__fcSharedBoot) {
   // lease) before the lease could expire and be taken over.
   globalThis.FC_REQUEST_TIMEOUT_MS = 90000;
   globalThis.fcFetchText = async function fcFetchText(url, init = {}, { timeoutMs = FC_REQUEST_TIMEOUT_MS, label = "Request" } = {}) {
+    fcJobs.check(); // cancelled or taken over: no further request
     const controller = typeof AbortController === "function" ? new AbortController() : null;
     let timer;
     const timeout = new Promise((_, reject) => {
@@ -75,6 +99,9 @@ if (!globalThis.__fcSharedBoot) {
    *
    *   idle --claim (service worker grants lease)--> running(stage, heartbeat)
    *        --finish ok--> succeeded | --finish error--> failed
+   *   CANCEL_ANALYSIS sets `cancelled`; waits end at once, a request already
+   *   sent is awaited (its answer may be a refusal that has to be recorded),
+   *   nothing new is sent, the job ends as failed with errorCode "cancelled".
    *   running without heartbeat for STALE_MS = interrupted; the lease can be
    *   taken over, and the old owner is fenced (its later writes are refused).
    *
@@ -84,14 +111,15 @@ if (!globalThis.__fcSharedBoot) {
    * If the worker or storage is unavailable, a start fails closed.
    *
    * Keys (chrome.storage.local, one set per platform):
-   *   fcJob:<platform>    { id, platform, kind, owner, status, stage, startedAt, heartbeatAt, endedAt, error }
+   *   fcJob:<platform>    { id, platform, kind, owner, status, stage, startedAt, heartbeatAt, endedAt, error, errorCode, until, reason }
    *   fcResult:<platform> last *successful* analysis result only
-   *   fcError:<platform>  last analysis failure { error, at, jobId, kind }, short and sanitized
+   *   fcError:<platform>  last analysis failure { error, at, jobId, kind, code, until, reason }, short and sanitized
    */
   globalThis.fcJobs = (() => {
     const STALE_MS = 120000;
     const HEARTBEAT_MS = 15000;
     const LEASE_LOST = "This analysis was taken over by a newer run.";
+    const CANCELLED = "Analysis cancelled.";
     const STALLED = "The analysis stopped because it made no progress for 2 minutes. Try again.";
     const owner = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
     let active = null;
@@ -126,7 +154,7 @@ if (!globalThis.__fcSharedBoot) {
 
     function publicJob(job) {
       if (!job) return null;
-      const { heartbeatTimer, fenced, stalled, progressAt, ...rest } = job;
+      const { heartbeatTimer, fenced, stalled, progressAt, cancelled, finishing, waiters, ...rest } = job;
       return rest;
     }
 
@@ -154,7 +182,7 @@ if (!globalThis.__fcSharedBoot) {
 
     /** Claim the platform's job lease (extension-wide, via the service worker). */
     async function start(platform, kind) {
-      if (active) return { ok: false, busy: true, job: publicJob(active) };
+      if (active) return { ok: false, busy: true, code: "busy", job: publicJob(active) };
       const now = Date.now();
       const job = {
         id: `${now.toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
@@ -166,12 +194,14 @@ if (!globalThis.__fcSharedBoot) {
         startedAt: now,
         heartbeatAt: now,
         progressAt: now,
+        waiters: new Set(),
       };
       active = job; // also blocks concurrent messages inside this tab right away
       const res = await lease({ op: "claim", platform, kind, jobId: job.id });
       if (!res?.ok) {
         active = null;
-        if (res?.busy) return { ok: false, busy: true, job: res.job };
+        if (res?.busy) return { ok: false, busy: true, code: "busy", job: res.job };
+        if (res?.code) return { ok: false, error: res.error, code: res.code, until: res.until, reason: res.reason };
         return {
           ok: false,
           error: "Could not reserve the analysis (extension background not reachable). Reload the tab and try again.",
@@ -181,11 +211,50 @@ if (!globalThis.__fcSharedBoot) {
       return { ok: true, job };
     }
 
-    /** Stage update from the running work; throws once the lease was lost. */
+    /** Throws if the job (default: the one running here) must not do anything more. */
+    function check(job = active) {
+      if (job?.cancelled) throw fcMakeError(CANCELLED, { code: "cancelled" });
+      if (job?.fenced) throw fcMakeError(LEASE_LOST);
+      if (job?.stalled) throw fcMakeError(STALLED);
+    }
+
+    /** Failure details to report; a cancelled job is reported as cancelled whatever ended its last request. */
+    function jobFailure(job, err) {
+      return fcFailure(job.cancelled ? fcMakeError(CANCELLED, { code: "cancelled" }) : err);
+    }
+
+    /** Wait that a cancel ends immediately. Without a running job it is a plain delay. */
+    function pause(ms) {
+      const job = active;
+      return new Promise((resolve, reject) => {
+        const settle = () => {
+          clearTimeout(timer);
+          job?.waiters.delete(settle);
+          try {
+            check(job);
+            resolve();
+          } catch (err) {
+            reject(err);
+          }
+        };
+        const timer = setTimeout(settle, ms);
+        job?.waiters.add(settle);
+        if (job?.cancelled) settle();
+      });
+    }
+
+    /** CANCEL_ANALYSIS: true only if exactly this job is still working in this tab. */
+    function cancel(jobId) {
+      if (!active || active.id !== jobId || active.finishing) return false;
+      active.cancelled = true;
+      for (const settle of [...active.waiters]) settle();
+      return true;
+    }
+
+    /** Stage update from the running work; throws once the job was cancelled or lost. */
     function progress(job, stage) {
       if (!job) return;
-      if (job.fenced) throw new Error(LEASE_LOST);
-      if (job.stalled) throw new Error(STALLED);
+      check(job);
       job.heartbeatAt = Date.now();
       job.progressAt = job.heartbeatAt;
       if (stage && stage !== job.stage) {
@@ -202,6 +271,7 @@ if (!globalThis.__fcSharedBoot) {
     /** End the job; returns the worker's answer ({ok}, {fenced} or null if unreachable). */
     async function finish(job, outcome) {
       if (!job) return null;
+      job.finishing = true;
       clearInterval(job.heartbeatTimer);
       try {
         return await lease({
@@ -210,7 +280,7 @@ if (!globalThis.__fcSharedBoot) {
           jobId: job.id,
           ok: Boolean(outcome.ok),
           result: outcome.ok ? outcome.result : undefined,
-          error: outcome.ok ? undefined : outcome.error,
+          ...(outcome.ok ? {} : { error: outcome.error, code: outcome.code, until: outcome.until, reason: outcome.reason }),
         });
       } finally {
         if (active === job) active = null;
@@ -231,14 +301,16 @@ if (!globalThis.__fcSharedBoot) {
         let answer;
         try {
           const result = { ...(await work(report)), type: "RESULT", ok: true, platform, jobId: job.id };
+          check(job); // cancelled during the last step
           answer = await finish(job, { ok: true, result });
           message = result;
         } catch (err) {
-          const error = err?.message || String(err);
-          answer = await finish(job, { ok: false, error });
+          const failure = jobFailure(job, err);
+          answer = await finish(job, { ok: false, ...failure });
           // Sanitized text if the worker stored it; otherwise the original reason
           // (never the worker's own "store unavailable" message).
-          message = { type: "RESULT", ok: false, platform, jobId: job.id, error: answer?.ok && answer.error ? answer.error : error };
+          message = { type: "RESULT", ok: false, platform, jobId: job.id, ...failure };
+          if (answer?.ok && answer.error) message.error = answer.error;
         }
         // A fenced (expired and taken over) job stays silent; its data is stale.
         if (answer?.fenced || job.fenced) return;
@@ -247,7 +319,7 @@ if (!globalThis.__fcSharedBoot) {
       return { ok: true, started: true, jobId: job.id };
     }
 
-    return { STALE_MS, HEARTBEAT_MS, owner, keys, isActive, isInterrupted, read, start, progress, touch, finish, runAnalysis, current: () => publicJob(active) };
+    return { STALE_MS, HEARTBEAT_MS, owner, keys, isActive, isInterrupted, read, start, check, pause, cancel, failure: jobFailure, progress, touch, finish, runAnalysis, current: () => publicJob(active) };
   })();
 
   globalThis.fcCompareLists = function fcCompareLists(following, followers) {
@@ -339,6 +411,11 @@ if (!globalThis.__fcSharedBoot) {
           ok: false,
           error: "This site has no direct unfollow. Safe mode opens the profile so you can do it yourself.",
         });
+        return false;
+      }
+
+      if (msg?.type === "CANCEL_ANALYSIS") {
+        sendResponse({ ok: fcJobs.cancel(msg.jobId) });
         return false;
       }
 

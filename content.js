@@ -5,7 +5,26 @@
 
 const IG_APP_ID = "936619743392459";
 const PAGE_SIZE = 50;
-const DELAY_MS = 900; // Pause zwischen Seiten, um Rate-Limits zu vermeiden
+
+/**
+ * Account safety limits. Conservative own values: Instagram publishes no safe
+ * numbers. Write-action limits, the pause after a refusal and the minimum gap
+ * between analyses are enforced by the service worker (background.js).
+ */
+const DELAY_MS = 2500; // between list pages
+const LONG_PAUSE_EVERY_PAGES = 10; // counted across following + followers
+const LONG_PAUSE_MS = 15000; // on top of DELAY_MS
+const MAX_LIST_ACCOUNTS = 20000; // following + followers together
+const ENRICH_MAX_PROFILES = 20;
+const ENRICH_DELAY_MS = 3000;
+const MAX_ACCOUNT_LOOKUPS = 3; // requests to find username/counts when the id is known
+const BLOCK_FALLBACK_MS = 24 * 60 * 60 * 1000; // only used if the worker could not store the block
+const SAFETY_REPLY_TIMEOUT_MS = 5000;
+const SAFETY_UNAVAILABLE =
+  "The account safety state could not be read, so nothing was sent to Instagram. Reload the tab and try again.";
+const COOLDOWN_TEXT =
+  "Paused to protect your account: Instagram limited or refused a request. Nothing is sent to Instagram until the pause ends.";
+let igBlockedUntil = 0; // this tab's copy, in case the worker could not store the block
 
 let igWwwClaim = "";
 let igCsrfToken = "";
@@ -33,10 +52,6 @@ const COOKIE_RETRY_AFTER_FAIL_MS = 10000;
 const COOKIE_RETRY_AFTER_EMPTY_MS = 60000;
 const COOKIE_LOOKUP_TIMEOUT_MS = 5000;
 const igCookieLookup = { inflight: null, retryAt: 0 };
-
-function sleep(ms) {
-  return new Promise((r) => setTimeout(r, ms));
-}
 
 function getCookie(name) {
   const match = document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]*)`));
@@ -137,6 +152,7 @@ function ensureBridge() {
 
 async function pageFetch(url, options) {
   if (!(await ensureBridge())) throw new Error("bridge-missing");
+  fcJobs.check(); // the probe can take a moment; a cancel during it still stops the request
   const reply = await bridgeRequest(
     {
       type: "FC_FETCH",
@@ -157,36 +173,120 @@ async function pageFetch(url, options) {
   return reply;
 }
 
+/**
+ * Stop signal in an Instagram answer, or "" if there is none:
+ *   rate_limited  429 or "please wait a few minutes" (EN/DE; Instagram also sends that text with 401)
+ *   blocked       checkpoint / challenge / feedback required (any status), other 403
+ *   login         401, login required
+ * Only the error fields are looked at, never the whole body (a username could match).
+ */
+function igStopCode(status, data) {
+  const fields = [data?.message, data?.error_type, data?.error];
+  const text = fields.map((v) => (v && typeof v === "object" ? JSON.stringify(v) : String(v ?? ""))).join(" ");
+  if (status === 429 || /wait a few minutes|warte (einige|ein paar) minuten/i.test(text)) return "rate_limited";
+  if (
+    /(checkpoint|challenge|feedback)_(\w+_)?required/i.test(text) ||
+    data?.checkpoint_required ||
+    data?.challenge_required ||
+    data?.feedback_required
+  ) {
+    return "blocked";
+  }
+  if (status === 401 || data?.require_login || /login_required/i.test(text)) return "login";
+  return status === 403 ? "blocked" : "";
+}
+
 function parseIgBody(status, text) {
   const trimmed = String(text || "").replace(/^(\)\]\}'|for\s*\(;;\);)+/, "").trim();
-  if (/^<!DOCTYPE|^<html/i.test(trimmed)) {
-    throw new Error(
-      "Instagram returned a page instead of data. Reload instagram.com and make sure you are logged in."
-    );
-  }
-  if (status === 401 || status === 403) {
-    throw new Error("Not logged in or blocked. Log in on instagram.com and try again later.");
-  }
-  if (status === 429) {
-    throw new Error("Instagram rate-limited requests (429). Wait a few minutes and try again.");
-  }
+  const isPage = /^<!DOCTYPE|^<html/i.test(trimmed);
   let data;
-  try {
-    data = JSON.parse(trimmed);
-  } catch {
-    throw new Error(status ? `HTTP ${status}: non-JSON response` : "Instagram returned a non-JSON response.");
+  let isJson = false;
+  if (!isPage) {
+    try {
+      data = JSON.parse(trimmed);
+      isJson = true;
+    } catch {
+      /* handled below */
+    }
   }
-  if (!status || status >= 400) {
-    const detail = data?.message ? String(data.message).slice(0, 160) : "";
-    throw new Error(detail ? `HTTP ${status}: ${detail}` : `HTTP ${status}`);
-  }
-  if (data?.status === "fail" || data?.require_login || data?.checkpoint_required) {
-    throw new Error(
-      data.message ||
-        "Instagram refused the request. Resolve any checkpoint in the tab, then try again."
+  const detail = data?.message ? String(data.message).slice(0, 160) : "";
+
+  const code = igStopCode(status, data);
+  if (code === "rate_limited") {
+    throw fcMakeError(
+      status === 429
+        ? "Instagram rate-limited requests (429). Wait a few minutes and try again."
+        : `Instagram rate-limited requests: ${detail}`,
+      { code }
     );
+  }
+  if (code) {
+    throw fcMakeError(
+      status === 401 || status === 403
+        ? "Not logged in or blocked. Log in on instagram.com and try again later."
+        : `Instagram refused the request${detail ? ` (${detail})` : ""}. Resolve any checkpoint in the tab, then try again.`,
+      { code }
+    );
+  }
+
+  const httpError = (message) => {
+    const err = new Error(message);
+    err.status = status;
+    return err;
+  };
+  // A missing endpoint is answered with a page too; that says nothing about the login.
+  if (isPage && status !== 404 && status !== 405) {
+    throw fcMakeError(
+      "Instagram returned a page instead of data. Reload instagram.com and make sure you are logged in.",
+      { code: "login" }
+    );
+  }
+  if (!isJson) {
+    throw httpError(status ? `HTTP ${status}: non-JSON response` : "Instagram returned a non-JSON response.");
+  }
+  if (!status || status >= 400) throw httpError(detail ? `HTTP ${status}: ${detail}` : `HTTP ${status}`);
+  if (data?.status === "fail") {
+    throw httpError(detail || "Instagram refused the request. Resolve any checkpoint in the tab, then try again.");
   }
   return data;
+}
+
+/** Ask the service worker about the safety state; null if it does not answer. */
+async function igSafety(payload) {
+  let timer;
+  try {
+    const reply = await Promise.race([
+      chrome.runtime.sendMessage({ type: "FC_SAFETY", ...payload }),
+      new Promise((resolve) => {
+        timer = setTimeout(() => resolve(null), SAFETY_REPLY_TIMEOUT_MS);
+      }),
+    ]);
+    return reply || null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Throws (without any request) while the extension is paused or the state is unknown. */
+async function assertIgAllowed() {
+  let until = igBlockedUntil;
+  if (until <= Date.now()) {
+    const state = await igSafety({ op: "status" });
+    if (!state?.ok) throw fcMakeError(SAFETY_UNAVAILABLE);
+    until = state.blockedUntil;
+  }
+  if (until > Date.now()) throw fcMakeError(COOLDOWN_TEXT, { code: "cooldown", until, reason: "blocked" });
+  fcJobs.check();
+}
+
+/** Store the pause before the caller learns about the refusal. */
+async function recordIgBlock(err) {
+  if (err?.code !== "rate_limited" && err?.code !== "blocked") return;
+  igBlockedUntil = Date.now() + BLOCK_FALLBACK_MS;
+  const stored = await igSafety({ op: "block", reason: err.code });
+  err.until = stored?.ok ? stored.until : igBlockedUntil;
 }
 
 async function igFetch(url, options = {}) {
@@ -194,6 +294,7 @@ async function igFetch(url, options = {}) {
   if (!getCookie("csrftoken") && !igCsrfToken && (igCookieLookup.inflight || Date.now() >= igCookieLookup.retryAt)) {
     await getIgCookies();
   }
+  await assertIgAllowed();
   const headers = {
     ...igHeaders(),
     ...(options.headers || {}),
@@ -214,6 +315,7 @@ async function igFetch(url, options = {}) {
       throw new Error("Instagram request timed out. Check the tab before trying again.");
     }
     if (reason !== "bridge-missing" && reason !== "bridge-timeout") throw err;
+    if (reason === "bridge-timeout") await assertIgAllowed(); // time has passed since the first check
     const res = await fcFetchText(
       url,
       { method, credentials: "include", headers, body: options.body, referrer: location.href },
@@ -228,12 +330,27 @@ async function igFetch(url, options = {}) {
   if (responseHeaders["x-ig-set-www-claim"]) {
     igWwwClaim = responseHeaders["x-ig-set-www-claim"];
   }
-  return parseIgBody(status, text);
+  try {
+    return parseIgBody(status, text);
+  } catch (err) {
+    await recordIgBlock(err);
+    throw err;
+  }
+}
+
+/** One slot for a write action, taken before the request (a failed attempt counts too). */
+async function reserveIgAction() {
+  const reply = fcJobs.current()
+    ? { ok: false, code: "busy", error: "An analysis is running. Wait until it has finished." }
+    : await igSafety({ op: "reserve_action" });
+  if (reply?.ok) return;
+  throw fcMakeError(reply?.code ? reply.error : SAFETY_UNAVAILABLE, reply || {});
 }
 
 /** Follow / unfollow / remove follower via Instagram web endpoints */
 async function friendshipAction(userId, action) {
   // action: "create" | "destroy" | "remove_follower"
+  await reserveIgAction();
   let url;
   if (action === "remove_follower") {
     // Web UI: remove someone from your followers
@@ -253,8 +370,8 @@ async function friendshipAction(userId, action) {
       body: "",
     });
   } catch (err) {
-    // Fallback path used by some website builds
-    if (action === "remove_follower") {
+    // Fallback path used by some website builds, only if the first one does not exist
+    if (action === "remove_follower" && !err?.stop && (err?.status === 404 || err?.status === 405)) {
       data = await igFetch(
         `https://www.instagram.com/api/v1/friendships/remove_follower/${userId}/`,
         {
@@ -395,7 +512,8 @@ async function bridgeViewer() {
 
 /** Viewer data from inline JSON Instagram ships with the page. */
 function scrapeViewerFromPage() {
-  const found = { ids: [], username: "", fullName: "", profilePic: "", csrf: "" };
+  // userId belongs to `username` (same viewer object); ids are all viewer ids on the page.
+  const found = { ids: [], userId: "", username: "", fullName: "", profilePic: "", csrf: "" };
   const addId = (v) => {
     if (isIgUserId(v) && !found.ids.includes(v)) found.ids.push(v);
   };
@@ -425,6 +543,7 @@ function scrapeViewerFromPage() {
         const block = readBlock(text, idx);
         if (block.username && isIgUsername(block.username)) {
           addId(block.id);
+          found.userId = isIgUserId(block.id) ? block.id : "";
           found.username = block.username;
           found.fullName = block.fullName;
           found.profilePic = block.profilePic;
@@ -501,12 +620,49 @@ async function fetchProfileByIdGraphql(userId) {
   return meFromUserObject(data?.data?.user, userId);
 }
 
+/**
+ * Account shown in the popup before an analysis: cookies and data already in the
+ * page only, no request to Instagram. A username is only used if it belongs to
+ * the logged-in id; counts are unknown.
+ */
+async function getMePassive() {
+  const cookies = await getIgCookies();
+  const page = scrapeViewerFromPage();
+  const bridged = await bridgeViewer();
+  const bridgedId = isIgUserId(bridged?.id) ? String(bridged.id) : "";
+  const id = cookies.dsUserId || bridgedId || page.userId || page.ids[0] || "";
+  if (!id) {
+    throw new Error("Could not detect your account. Reload instagram.com while logged in, then try again.");
+  }
+  const viewer = [{ ...bridged, id: bridgedId }, { ...page, id: page.userId }].find(
+    (v) => v.id === id && isIgUsername(v.username)
+  );
+  return {
+    id,
+    username: viewer?.username || "",
+    fullName: viewer?.fullName || "",
+    profilePic: viewer?.profilePic || "",
+    followersCount: null,
+    followingCount: null,
+  };
+}
+
+/**
+ * Account for an analysis, with counts if possible. Sends as few requests as it
+ * can: usually one, at most MAX_ACCOUNT_LOOKUPS when the id is known. A stop
+ * signal ends the search at once.
+ */
 async function getCurrentUser() {
   const errors = [];
+  let lookups = 0;
+  /** One request; null if it failed or the budget is used up. */
   const attempt = async (label, fn) => {
+    if (userId && lookups >= MAX_ACCOUNT_LOOKUPS) return null;
+    lookups += 1;
     try {
       return await fn();
     } catch (err) {
+      if (err?.stop) throw err;
       errors.push(`${label}: ${err?.message || err}`);
       return null;
     }
@@ -516,7 +672,10 @@ async function getCurrentUser() {
   const cookies = await getIgCookies();
   const page = scrapeViewerFromPage();
   if (page.csrf && !igCsrfToken && !getCookie("csrftoken")) igCsrfToken = page.csrf;
-  const bridged = await bridgeViewer();
+  const viewer = await bridgeViewer();
+  // The cookie names the logged-in account; page data of another account is ignored.
+  const foreign = (id) => Boolean(cookies.dsUserId && isIgUserId(id) && String(id) !== cookies.dsUserId);
+  const bridged = foreign(viewer?.id) ? null : viewer;
 
   const ids = [];
   const addId = (v) => {
@@ -533,23 +692,33 @@ async function getCurrentUser() {
     profilePic: profile.profilePic || base?.profilePic || "",
   });
 
+  /** Profile (name + counts) by the known id; asked at most once. */
+  let queriedById = false;
+  const queryById = () => {
+    if (queriedById) return null;
+    queriedById = true;
+    return attempt("profile query", () => fetchProfileByIdGraphql(userId));
+  };
+
   /**
    * Resolve a username to the full profile. `strong` = the source is known to
    * describe the logged-in viewer; weak hints must match the known user id.
    */
   const resolve = async (base, strong) => {
     if (!base?.username) return null;
+    if (strong && base.id && base.followersCount != null && base.followingCount != null) return base;
     const profile = await attempt("web_profile_info", () => fetchProfileByUsername(base.username));
     if (profile?.id) {
-      if (strong || !userId || profile.id === userId) return finish(profile, base);
-      return null; // weak hint pointed at someone else
+      const expected = strong ? cookies.dsUserId : userId;
+      if (!expected || profile.id === expected) return finish(profile, base);
+      return null; // the name belongs to someone else
     }
     if (!strong) return null;
     const id = base.id || userId;
     if (!id) return null;
     let counts = base;
-    if (counts.followersCount == null) {
-      counts = (await attempt("profile query", () => fetchProfileByIdGraphql(id))) || base;
+    if (counts.followersCount == null && id === userId) {
+      counts = (await queryById()) || base;
     }
     return {
       id,
@@ -561,7 +730,7 @@ async function getCurrentUser() {
     };
   };
 
-  // --- 2) Sources, cheapest / most reliable first ---
+  // --- 2) Sources: page data first (no request), then endpoints ---
   const sources = [
     // Instagram's own JS modules in the page (MAIN world)
     async () =>
@@ -570,34 +739,38 @@ async function getCurrentUser() {
         : null,
     // Inline viewer JSON in the HTML
     async () =>
-      page.username
-        ? [meFromUserObject({ id: page.ids[0], username: page.username, full_name: page.fullName, profile_pic_url: page.profilePic }, userId), false]
+      page.username && !foreign(page.userId)
+        ? [meFromUserObject({ id: page.userId, username: page.username, full_name: page.fullName, profile_pic_url: page.profilePic }, userId), false]
         : null,
+    // Avatar link in Instagram's navigation
+    async () => {
+      const name = scrapeUsernameFromNav();
+      return name ? [{ id: "", username: name }, false] : null;
+    },
+    // Profile GraphQL query by id: name and counts in one request
+    async () => (userId ? [await queryById(), true] : null),
     // Legacy viewer GraphQL query (still used by instaloader's login check)
     async () => {
-      const data = await igFetch(
-        `https://www.instagram.com/graphql/query/?query_hash=${IG_VIEWER_QUERY_HASH}&variables=%7B%7D`
+      const data = await attempt("viewer query", () =>
+        igFetch(`https://www.instagram.com/graphql/query/?query_hash=${IG_VIEWER_QUERY_HASH}&variables=%7B%7D`)
       );
       return [meFromUserObject(data?.data?.user, userId), true];
     },
     // Edit-profile form data (web endpoint, logged-in user only)
     async () => {
-      const data = await igFetch("https://www.instagram.com/api/v1/accounts/edit/web_form_data/");
+      const data = await attempt("edit form", () =>
+        igFetch("https://www.instagram.com/api/v1/accounts/edit/web_form_data/")
+      );
       const f = data?.form_data;
       return f?.username ? [meFromUserObject({ username: f.username, full_name: f.first_name }, userId), true] : null;
     },
     // Old user info endpoint (fails with "useragent mismatch" on many web sessions)
     async () => {
       if (!userId) return null;
-      const data = await igFetch(`https://www.instagram.com/api/v1/users/${userId}/info/`);
+      const data = await attempt("user info", () =>
+        igFetch(`https://www.instagram.com/api/v1/users/${userId}/info/`)
+      );
       return [meFromUserObject(data?.user, userId), true];
-    },
-    // Profile GraphQL query by id
-    async () => (userId ? [await fetchProfileByIdGraphql(userId), true] : null),
-    // Avatar link in Instagram's navigation
-    async () => {
-      const name = scrapeUsernameFromNav();
-      return name ? [{ id: "", username: name }, false] : null;
     },
     // Profile URL of the current tab
     async () => {
@@ -607,9 +780,9 @@ async function getCurrentUser() {
   ];
 
   const tried = new Set();
-  for (const [i, source] of sources.entries()) {
-    const hit = await attempt(`source ${i + 1}`, source);
-    if (!hit || !hit[0]?.username) continue;
+  for (const source of sources) {
+    const hit = await source();
+    if (!hit?.[0]?.username || foreign(hit[0].id)) continue;
     const key = hit[0].username.toLowerCase();
     if (tried.has(key) && !hit[1]) continue;
     tried.add(key);
@@ -800,7 +973,7 @@ async function fetchOwnPostsViaGraphql(userId, meAuthor, onProgress, maxPages = 
     if (!conn?.page_info?.has_next_page) break;
     after = conn.page_info.end_cursor || null;
     if (!after) break;
-    await sleep(DELAY_MS);
+    await fcSleep(DELAY_MS);
   }
   return results;
 }
@@ -808,11 +981,10 @@ async function fetchOwnPostsViaGraphql(userId, meAuthor, onProgress, maxPages = 
 /**
  * Own posts with multiple strategies (feed/user often fails / 400).
  */
-async function fetchOwnPosts(userId, onProgress, { maxPages = 8 } = {}) {
-  let me = null;
+async function fetchOwnPosts(userId, onProgress, { maxPages = 8, me = null } = {}) {
   let meAuthor = null;
   try {
-    me = await getCurrentUser();
+    me = me || (await getCurrentUser());
     meAuthor = {
       pk: me.id,
       id: me.id,
@@ -821,7 +993,8 @@ async function fetchOwnPosts(userId, onProgress, { maxPages = 8 } = {}) {
       profile_pic_url: me.profilePic,
     };
     if (!userId) userId = me.id;
-  } catch {
+  } catch (err) {
+    if (err?.stop) throw err;
     /* continue */
   }
 
@@ -866,9 +1039,10 @@ async function fetchOwnPosts(userId, onProgress, { maxPages = 8 } = {}) {
           ? String(list[list.length - 1].pk || list[list.length - 1].id || "")
           : null);
       if (!maxId || !data.more_available || page >= maxPages) break;
-      await sleep(DELAY_MS);
+      await fcSleep(DELAY_MS);
     } while (maxId);
   } catch (err) {
+    if (err?.stop) throw err;
     errors.push(`feed/user: ${err?.message || err}`);
   }
 
@@ -887,6 +1061,7 @@ async function fetchOwnPosts(userId, onProgress, { maxPages = 8 } = {}) {
         });
       }
     } catch (err) {
+      if (err?.stop) throw err;
       errors.push(`web_profile: ${err?.message || err}`);
     }
   }
@@ -902,6 +1077,7 @@ async function fetchOwnPosts(userId, onProgress, { maxPages = 8 } = {}) {
       );
       pushAll(viaGql);
     } catch (err) {
+      if (err?.stop) throw err;
       errors.push(`graphql: ${err?.message || err}`);
     }
   }
@@ -923,11 +1099,12 @@ async function fetchMediaLikers(mediaId) {
     `https://www.instagram.com/api/v1/media/${encodeURIComponent(mediaId)}/likers/`,
   ];
   let lastErr = null;
-  for (const url of urls) {
+  for (const url of new Set(urls)) {
     try {
       const data = await igFetch(url);
       return (data.users || []).map(mapUser);
     } catch (err) {
+      if (err?.stop) throw err;
       lastErr = err;
     }
   }
@@ -945,6 +1122,7 @@ async function analyzeOwnPostsWithFans(onProgress, options = {}) {
   const me = await getCurrentUser();
   const postsRanked = await fetchOwnPosts(me.id, onProgress, {
     maxPages: maxPostPages,
+    me,
   });
 
   // Recency order (newest first) for weight assignment
@@ -985,10 +1163,11 @@ async function analyzeOwnPostsWithFans(onProgress, options = {}) {
           if (!entry.user.profilePic && u.profilePic) entry.user = u;
         }
       }
-    } catch {
-      // skip post if likers blocked
+    } catch (err) {
+      if (err?.stop) throw err;
+      // skip a post whose likers are not available
     }
-    await sleep(DELAY_MS);
+    if (i < n - 1) await fcSleep(DELAY_MS);
   }
 
   const topFans = [...fanMap.values()]
@@ -1039,7 +1218,31 @@ async function fetchListPage(userId, type, maxId, variant, count) {
   return listPayload(await igFetch(url));
 }
 
-async function fetchList(userId, type, onProgress, expectedCount = null) {
+function tooLargeError() {
+  return fcMakeError(
+    `This account has more than ${MAX_LIST_ACCOUNTS} following and followers together. Loading that many would need too many requests, so no analysis was made.`,
+    { code: "too_large" }
+  );
+}
+
+/** Pacing and size limit shared by the following and the followers list of one analysis. */
+function createListBudget() {
+  let requests = 0;
+  let accounts = 0;
+  return {
+    /** Wait as long as needed before the next list request. */
+    async beforeRequest() {
+      if (requests > 0) await fcSleep(DELAY_MS + (requests % LONG_PAUSE_EVERY_PAGES === 0 ? LONG_PAUSE_MS : 0));
+      requests += 1;
+    },
+    add(count) {
+      accounts += count;
+      if (accounts > MAX_LIST_ACCOUNTS) throw tooLargeError();
+    },
+  };
+}
+
+async function fetchList(userId, type, onProgress, expectedCount = null, budget = createListBudget()) {
   const results = [];
   const seen = new Set();
   let maxId = null;
@@ -1048,17 +1251,21 @@ async function fetchList(userId, type, onProgress, expectedCount = null) {
   const expected = Number(expectedCount);
   const expectSome = Number.isFinite(expected) && expected > 0;
   const guard = fcPageGuard(`Instagram ${type}`);
+  const loadPage = async (count) => {
+    await budget.beforeRequest();
+    return fetchListPage(userId, type, maxId, variant, count);
+  };
 
   do {
     page += 1;
     let payload;
     try {
-      payload = await fetchListPage(userId, type, maxId, variant, PAGE_SIZE);
+      payload = await loadPage(PAGE_SIZE);
     } catch (err) {
-      const message = String(err?.message || err);
-      if (page === 1 && variant === "plain" && /HTTP 400|HTTP 404/.test(message)) {
+      const wrongVariant = !err?.stop && (err?.status === 400 || err?.status === 404);
+      if (page === 1 && variant === "plain" && wrongVariant) {
         variant = "surface";
-        payload = await fetchListPage(userId, type, maxId, variant, 25);
+        payload = await loadPage(25);
       } else {
         throw err;
       }
@@ -1066,7 +1273,7 @@ async function fetchList(userId, type, onProgress, expectedCount = null) {
 
     if (page === 1 && variant === "plain" && payload.users.length === 0 && expectSome) {
       variant = "surface";
-      payload = await fetchListPage(userId, type, null, "surface", 25);
+      payload = await loadPage(25);
     }
 
     if (page === 1 && payload.users.length === 0 && expectSome) {
@@ -1081,6 +1288,7 @@ async function fetchList(userId, type, onProgress, expectedCount = null) {
       seen.add(user.id);
       results.push(user);
     }
+    budget.add(results.length - before);
     guard.check(payload.next, results.length - before, results.length);
 
     if (onProgress) {
@@ -1093,8 +1301,6 @@ async function fetchList(userId, type, onProgress, expectedCount = null) {
     }
 
     maxId = payload.next;
-    if (!maxId) break;
-    await sleep(DELAY_MS);
   } while (maxId);
 
   return results;
@@ -1142,10 +1348,15 @@ function applyProfileInfoToUser(u, info) {
 }
 
 /**
- * Fill missing public counts. List API almost never includes them on web.
- * Prefer web_profile_info by username (more reliable than users/{id}/info on web).
+ * Fill missing public counts (list API almost never includes them on web): one
+ * web_profile_info request per profile, only if the user asked for it. Any stop
+ * signal ends it; the lists stay valid, just with fewer counts.
  */
-async function enrichUsersWithCounts(users, onProgress, { max = 120, delayMs = 550 } = {}) {
+async function enrichUsersWithCounts(
+  users,
+  onProgress,
+  { max = ENRICH_MAX_PROFILES, delayMs = ENRICH_DELAY_MS } = {}
+) {
   const targets = (users || []).filter(
     (u) =>
       u.username &&
@@ -1168,56 +1379,40 @@ async function enrichUsersWithCounts(users, onProgress, { max = 120, delayMs = 5
   });
   const slice = targets.slice(0, max);
   let ok = 0;
-  // Enrichment is optional. A 429 ends it right away (respect the rate limit);
-  // the lists themselves stay valid, just with fewer counts.
-  let rateLimited = false;
-  const noteError = (err) => {
-    if (/\(429\)|HTTP 429/.test(String(err?.message || err))) rateLimited = true;
-  };
-  for (let i = 0; i < slice.length && !rateLimited; i++) {
+  for (let i = 0; i < slice.length; i++) {
     const u = slice[i];
-    let got = false;
-    // 1) web_profile_info (public profiles)
+    await fcSleep(delayMs);
     try {
       const data = await igFetch(
         `https://www.instagram.com/api/v1/users/web_profile_info/?username=${encodeURIComponent(u.username)}`
       );
-      got = applyProfileInfoToUser(u, data?.data?.user);
+      if (applyProfileInfoToUser(u, data?.data?.user)) ok += 1;
     } catch (err) {
-      noteError(err);
+      if (err?.code === "cancelled") throw err;
+      if (err?.stop) break;
     }
-    // 2) users/{id}/info fallback
-    if (!got && u.id && !rateLimited) {
-      try {
-        const data = await igFetch(
-          `https://www.instagram.com/api/v1/users/${encodeURIComponent(u.id)}/info/`
-        );
-        got = applyProfileInfoToUser(u, data?.user);
-      } catch (err) {
-        noteError(err);
-      }
-    }
-    if (rateLimited) break;
-    if (got) ok += 1;
     if (onProgress) {
       onProgress({ enriched: i + 1, total: slice.length, ok });
     }
-    await sleep(delayMs);
   }
   return users;
 }
 
 /** Full relationship analysis. `report` sends PROGRESS and keeps the job heartbeat fresh. */
-async function runInstagramAnalysis(report) {
+async function runInstagramAnalysis(report, { enrich = false } = {}) {
   const me = await getCurrentUser();
   report({ stage: "user", me });
+  // Unknown counts add nothing here; the budget then stops at the same total while loading.
+  if ((me.followingCount || 0) + (me.followersCount || 0) > MAX_LIST_ACCOUNTS) throw tooLargeError();
+  const budget = createListBudget();
 
   report({ stage: "following", loaded: 0, total: me.followingCount });
   const following = await fetchList(
     me.id,
     "following",
     (p) => report({ stage: "following", loaded: p.loaded, total: me.followingCount }),
-    me.followingCount
+    me.followingCount,
+    budget
   );
 
   report({ stage: "followers", loaded: 0, total: me.followersCount });
@@ -1225,22 +1420,22 @@ async function runInstagramAnalysis(report) {
     me.id,
     "followers",
     (p) => report({ stage: "followers", loaded: p.loaded, total: me.followersCount }),
-    me.followersCount
+    me.followersCount,
+    budget
   );
 
-  // Light enrich for bots heuristics only (charts use list buckets, no counts needed)
-  await enrichUsersWithCounts(
-    followers,
-    (p) =>
+  // Opt-in, for bot heuristics only (charts use list buckets, no counts needed)
+  if (enrich) {
+    await enrichUsersWithCounts(followers, (p) =>
       report({
         stage: "enrich",
         target: "followers",
         enriched: p.enriched,
         total: p.total,
         ok: p.ok,
-      }),
-    { max: 40, delayMs: 450 }
-  );
+      })
+    );
+  }
 
   return fcBuildResult("instagram", me, following, followers);
 }
@@ -1254,7 +1449,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg?.type === "GET_ME") {
     (async () => {
       try {
-        const me = await getCurrentUser();
+        const me = await getMePassive();
         sendResponse({ ok: true, me });
       } catch (err) {
         sendResponse({ ok: false, error: err?.message || String(err) });
@@ -1277,7 +1472,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         const result = await friendshipAction(userId, apiAction);
         sendResponse({ ok: true, ...result });
       } catch (err) {
-        sendResponse({ ok: false, error: err?.message || String(err) });
+        sendResponse({ ok: false, ...fcFailure(err) });
       }
     })();
     return true; // async sendResponse
@@ -1315,6 +1510,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           maxPostsForLikers: msg.maxPostsForLikers ?? 12,
         });
 
+        fcJobs.check(job); // cancelled during the last step
         outcome = { ok: true };
         sendResponse({
           ok: true,
@@ -1326,8 +1522,8 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           finishedAt: Date.now(),
         });
       } catch (err) {
-        outcome = { ok: false, error: err?.message || String(err) };
-        sendResponse({ ok: false, error: outcome.error });
+        outcome = { ok: false, ...fcJobs.failure(job, err) };
+        sendResponse(outcome);
       } finally {
         await fcJobs.finish(job, outcome);
       }
@@ -1347,9 +1543,14 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     return true;
   }
 
+  if (msg?.type === "CANCEL_ANALYSIS") {
+    sendResponse({ ok: fcJobs.cancel(msg.jobId) });
+    return false;
+  }
+
   if (msg?.type === "ANALYZE") {
     fcJobs
-      .runAnalysis("instagram", (report) => runInstagramAnalysis(report))
+      .runAnalysis("instagram", (report) => runInstagramAnalysis(report, { enrich: msg.enrich === true }))
       .then((res) => sendResponse(res.ok || !res.busy ? res : { ...res, error: "Analysis already running." }));
     return true; // async sendResponse
   }
