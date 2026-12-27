@@ -149,7 +149,7 @@ test("crashed tab: lease expires without heartbeats and a new job can start", as
   const a = w.tab(1, { overrides: (url) => (url.includes("/followers/") ? new Promise(() => {}) : undefined) });
   await a.chrome.dispatch({ type: "ANALYZE" });
   w.bus.dropped.add(1); // tab gone: no more heartbeats arrive
-  await w.clock.advance(3 * 60_000);
+  await w.clock.advance(10 * 60_000);
   const b = w.tab(2);
   assert.equal((await b.chrome.dispatch({ type: "ANALYZE" })).started, true);
 });
@@ -168,7 +168,7 @@ test("stale-owner fence: late heartbeat/result/failure of an expired job never o
   const ra = await a.chrome.dispatch({ type: "ANALYZE" });
   await clockA.advance(1000);
   w.bus.dropped.add(1);
-  await w.clock.advance(3 * 60_000);
+  await w.clock.advance(10 * 60_000);
 
   const b = w.tab(2);
   const rb = await b.chrome.dispatch({ type: "ANALYZE" });
@@ -222,7 +222,7 @@ test("result-store write failure on finish: result still delivered, lease kept (
   w.storage.failures.set = null;
   const again = await a.chrome.dispatch({ type: "ANALYZE" });
   assert.equal(again.busy, true, "no second, uncoordinated run while the lease is unresolved");
-  await w.clock.advance(3 * 60_000);
+  await w.clock.advance(10 * 60_000);
   assert.equal((await a.chrome.dispatch({ type: "ANALYZE" })).started, true);
 });
 

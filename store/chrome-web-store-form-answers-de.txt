@@ -6,37 +6,37 @@ Texte unten sind bewusst kurz und copy-paste-fertig.
 
 1) Alleiniger Zweck – Beschreibung
 ----------------------------------
-Die Erweiterung hat genau einen Zweck: Follow-Beziehungen des eingeloggten Nutzers auf instagram.com im Browser anzeigen und auswerten. Sie vergleicht die Following- und Follower-Listen und zeigt drei Gruppen (gegenseitig, folgt nicht zurück, ich folge nicht) sowie die vollen Listen. Optional kann der Nutzer aus der Ansicht heraus folgen oder entfolgen. Inoffiziell; nicht mit Meta verbunden. Es gibt keine anderen Funktionen (kein Feed, keine Werbung, kein Tracking).
+Die Erweiterung hat genau einen Zweck: Follow-Beziehungen des eingeloggten Nutzers auf instagram.com, github.com und bsky.app im Browser anzeigen und auswerten. Sie vergleicht die Following- und Follower-Listen und zeigt drei Gruppen (gegenseitig, folgt nicht zurück, ich folge nicht), die vollen Listen sowie Diagramme und Bot-Hinweise daraus. Zum Folgen, Entfolgen oder Entfernen öffnet sie das Profil; nur auf Instagram kann der Nutzer einschalten, dass sie die einzelne Aktion direkt sendet. Inoffiziell; nicht mit Meta, GitHub oder Bluesky verbunden. Es gibt keine anderen Funktionen (kein Feed, keine Werbung, kein Tracking).
 
-(Zeichen ca.: 470)
+(Zeichen ca.: 631)
 
 
 2) Begründung für activeTab
 ---------------------------
-activeTab wird benötigt, damit die Erweiterung mit dem aktiven instagram.com-Tab kommunizieren kann, wenn der Nutzer die Analyse startet oder Follow/Unfollow ausführt. So wird der Content-Script-Kontext der geöffneten Website-Seite angesprochen, ohne dauerhaft unnötig andere Websites zu steuern. Ohne diese Interaktion mit dem aktuellen Tab kann die Erweiterung die Listen nicht im Kontext der bestehenden Login-Session laden.
+activeTab wird benötigt, damit die Erweiterung mit dem aktiven Tab von instagram.com, github.com oder bsky.app kommunizieren kann, wenn der Nutzer eine Analyse startet oder abbricht oder eine Follow-/Unfollow-Aktion auslöst. So wird das Content Script der geöffneten Seite angesprochen, ohne andere Websites zu steuern. Ohne diese Interaktion mit dem aktuellen Tab kann die Erweiterung nicht erkennen, für welche Seite und welches Konto sie die Listen laden soll.
 
-(Zeichen ca.: 427)
+(Zeichen ca.: 463)
 
 
 3) Begründung für scripting
 ---------------------------
-scripting wird benötigt, um das Content Script auf instagram.com bei Bedarf zu injizieren bzw. sicherzustellen, dass es geladen ist (z. B. wenn die Seite schon offen war, bevor die Erweiterung installiert wurde). Das Script liest die Follow-Beziehungen über die Web-Session und führt nur die vom Nutzer ausgelösten Follow-/Unfollow-Aktionen aus. Es wird nicht für fremde Websites oder Hintergrund-Tracking verwendet.
+scripting wird benötigt, um das Content Script auf instagram.com, github.com oder bsky.app bei Bedarf zu injizieren bzw. sicherzustellen, dass es geladen ist (z. B. wenn die Seite schon offen war, bevor die Erweiterung installiert wurde). Das Script lädt die Follow-Beziehungen und führt auf Instagram nur die vom Nutzer ausgelösten Follow-/Unfollow-/Entfernen-Aktionen aus. Es wird nicht für andere Websites oder Hintergrund-Tracking verwendet.
 
-(Zeichen ca.: 416)
+(Zeichen ca.: 445)
 
 
 4) Begründung für storage
 -------------------------
-storage (chrome.storage.local) speichert ausschließlich lokale Einstellungen und Cache auf dem Gerät des Nutzers: die gewählte UI-Sprache (EN/DE) und optional das letzte Analyseergebnis, damit es nach dem Schließen des Popups wieder angezeigt werden kann. Es werden keine Daten an Server des Entwicklers übertragen. Ohne storage müssten Sprache und Ergebnis bei jedem Öffnen neu gesetzt bzw. neu geladen werden.
+storage (chrome.storage.local) speichert nur auf dem Gerät des Nutzers: Einstellungen (Sprache, Safe/Direkt, genauere Bot-Scores), Merker zu Profilen, die der Nutzer zum Folgen/Entfolgen geöffnet hat, das letzte Ergebnis pro Website, den Status der Analyse samt letzter Fehlermeldung, damit ein neu geöffnetes Popup sie anzeigen kann, und einen Schutzstatus für Instagram: bis wann die Erweiterung nach einer Ablehnung pausiert und warum, Zeitpunkte der gesendeten Aktionen (ohne Zielkonto) sowie Start und Ende der letzten Analyse. Damit gelten die Anfrage-Limits auch in mehreren Tabs und nach einem Neustart. Es werden keine dieser Daten an Server des Entwicklers übertragen.
 
-(Zeichen ca.: 411)
+(Zeichen ca.: 678)
 
 
 5) Begründung für Hostberechtigung
 ----------------------------------
-Die Host-Berechtigungen für https://www.instagram.com/* (und zugehörige Bild-CDNs) sind erforderlich, weil die Erweiterung nur dort die Following-/Follower-Listen im Kontext der bereits eingeloggten Web-Session laden und Profilbilder anzeigen kann. Content Scripts und Requests laufen ausschließlich für diesen Website-Zweck. Es wird kein allgemeiner Zugriff auf beliebige Websites angefordert. Ohne Host-Zugriff auf instagram.com ist der alleinige Zweck nicht erfüllbar.
+Die Host-Berechtigungen sind auf die drei unterstützten Websites begrenzt. www.instagram.com: Listen über die eingeloggte Web-Session laden und vom Nutzer ausgelöste Aktionen senden. *.cdninstagram.com und *.fbcdn.net: Profilbilder anzeigen. github.com und api.github.com: eingeloggten Nutzer erkennen und öffentliche Follower-/Following-Listen laden. bsky.app und public.api.bsky.app: dasselbe für Bluesky. Es wird kein Zugriff auf beliebige Websites angefordert. Ohne diese Hosts ist der alleinige Zweck nicht erfüllbar.
 
-(Zeichen ca.: 471)
+(Zeichen ca.: 522)
 
 
 5b) Begründung für cookies (neu in 1.4.1)
@@ -71,7 +71,7 @@ Ankreuzen (empfohlen, ehrlich für diese Extension):
 [x] Websitecontent                           → JA
 
 Begründung Websitecontent (für dich / falls nachgefragt):
-Die Erweiterung verarbeitet Inhalte der Instagram-Website bzw. der zugehörigen Web-API im Browser (Benutzernamen, Anzeigenamen, Profilbild-URLs, Follow-Beziehungen), um die Listen anzuzeigen. Verarbeitung und optionale lokale Speicherung erfolgen nur auf dem Gerät; keine Übermittlung an Server des Entwicklers.
+Die Erweiterung verarbeitet Inhalte von Instagram, GitHub und Bluesky bzw. der zugehörigen Web-APIs im Browser (Benutzernamen, Anzeigenamen, Profilbild-URLs, Follow-Beziehungen), um die Listen anzuzeigen. Verarbeitung und optionale lokale Speicherung erfolgen nur auf dem Gerät; keine Übermittlung an Server des Entwicklers.
 
 
 8) Bestätigungen
@@ -95,7 +95,8 @@ Empfehlung für den Store: die blob-URL (GitHub-Ansicht) ist lesbar und üblich 
 
 10) Kurz-Check vor Submit
 -------------------------
-- Manifest-Permissions = activeTab, scripting, storage + instagram.com-Hosts only
+- Manifest-Permissions = activeTab, scripting, storage, cookies
+- Hosts = www.instagram.com, *.cdninstagram.com, *.fbcdn.net, github.com, api.github.com, bsky.app, public.api.bsky.app
 - Remote Code = Nein
 - Privacy URL erreichbar (nach Push)
 - Beschreibung / Screenshots stimmen mit alleinigem Zweck überein

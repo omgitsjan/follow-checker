@@ -1,8 +1,8 @@
 Follow Checker – Beziehungen, Charts & Bots
 
-Finde gegenseitige Follower, Accounts die dir nicht zurückfolgen und Follower, denen du noch nicht folgst — plus lokale Analytics-Charts und Bot-Heuristiken. Kostenlos, Open Source, nur mit deiner Browser-Session in Chrome. Keine offizielle API. Keine Paywall. Keine Analyse-Daten auf unseren Servern.
+Finde gegenseitige Follower, Accounts die dir nicht zurückfolgen und Follower, denen du noch nicht folgst — plus lokale Analytics-Charts und Bot-Heuristiken. Kostenlos, Open Source, nur mit deiner Browser-Session in Chrome. Keine Paywall. Keine Analyse-Daten auf unseren Servern.
 
-Inoffizielles, unabhängiges Tool. Nicht verbunden mit, freigegeben oder gesponsert von Meta oder verbundenen Unternehmen. Funktioniert auf der Instagram-Website, während du eingeloggt bist.
+Inoffizielles, unabhängiges Tool. Nicht verbunden mit, freigegeben oder gesponsert von Meta oder verbundenen Unternehmen. Funktioniert auf Instagram, GitHub und Bluesky im Browser, während du dort eingeloggt bist.
 
 
 ═══════════════════════════════════════
@@ -17,30 +17,31 @@ Follow Checker vergleicht deine Following-Liste mit deinen Followern und sortier
 
 In den Listen kannst du:
 • Profile mit einem Klick öffnen
-• Accounts entfolgen, die nicht zurückfolgen
-• Accounts folgen, die dir folgen (private Profile: oft „Angefragt“)
+• Accounts entfolgen, die nicht zurückfolgen, und Accounts folgen, die dir folgen
+  – Safe (Standard): Die Extension öffnet nur das Profil, du machst es dort selbst
+  – Direkt (nur Instagram, standardmäßig aus): Die Extension sendet die Aktion, mit festen Limits
 • nach Username suchen
 • Ergebnisse als JSON exportieren
 
 Außerdem:
 • Analytics – Donut-/Pie-Charts aus deinen Listen-Buckets
 • Bots – lokale Heuristiken mit optionalen Aktionen
-• Posts / Admire – als coming soon markiert
+• Genauere Bot-Scores (nur Instagram, standardmäßig aus) – ruft bis zu 20 zusätzliche Profile pro Analyse ab
 
 Profilbilder werden angezeigt, sofern verfügbar. Die letzte Analyse kann beim erneuten Öffnen wiederhergestellt werden.
 
 
 ═══════════════════════════════════════
-SO FUNKTIONIERT’S (OHNE OFFIZIELLE API)
+SO FUNKTIONIERT’S
 ═══════════════════════════════════════
 
-Die Extension nutzt nicht die offizielle Graph API und braucht keine Meta-Developer-Apps oder Tokens.
+Für Instagram nutzt die Extension nicht die offizielle Graph API und braucht keine Meta-Developer-Apps oder Tokens. GitHub und Bluesky liest sie über deren öffentliche APIs.
 
 Solange du in Chrome auf instagram.com eingeloggt bist, verwendet sie dieselbe Art von Browser-Session-Anfragen wie die Website, um Follower-/Following-Listen zu laden. Vergleich und Anzeige passieren lokal in deinem Browser.
 
 • Kein Passwort wird von dieser Extension abgefragt
 • Keine Analyse-Daten gehen an Server des Entwicklers
-• Sprache und letztes Ergebnis liegen nur im lokalen Chrome-Storage auf deinem Gerät
+• Einstellungen, letztes Ergebnis pro Seite, Analyse-Status und Instagram-Schutzstatus liegen nur im lokalen Chrome-Storage auf deinem Gerät
 
 
 ═══════════════════════════════════════
@@ -48,16 +49,18 @@ SO NUTZT DU SIE
 ═══════════════════════════════════════
 
 1. Extension aus dem Chrome Web Store installieren
-2. https://www.instagram.com öffnen und einloggen
+2. instagram.com, github.com oder bsky.app öffnen und einloggen
 3. Icon von Follow Checker anklicken
 4. „Analyse starten“ / „Start analysis“ und warten, bis beide Listen geladen sind
 5. Tabs durchstöbern, suchen, exportieren oder folgen/entfolgen
 
 Tipps:
-• instagram.com-Tab während der Analyse offen lassen
+• Den Tab der Website während der Analyse offen lassen
 • Große Accounts dauern länger (Pausen zwischen Seiten gegen Rate-Limits)
-• Bei Fehlern oder 429: ein paar Minuten warten und erneut versuchen
-• Unter Einstellungen (Zahnrad): Sprache EN/DE, Open-Source-Link, Trinkgeld
+• Instagram-Limits zum Schutz deines Accounts: 60 Minuten Abstand nach einer erfolgreichen Analyse, mindestens 10 Minuten nach jedem Start, keine Analyse über 20.000 Following + Follower zusammen
+• Begrenzt oder verweigert Instagram eine Anfrage, stoppt die Extension sofort und pausiert 24 Stunden
+• Diese Limits sind vorsichtige eigene Werte. Instagram veröffentlicht keine sicheren Zahlen, eine Sperre lässt sich nicht ausschließen
+• Unter Einstellungen (Zahnrad): Sprache EN/DE, Safe oder Direkt, genauere Bot-Scores, Open-Source-Link, Trinkgeld
 
 
 ═══════════════════════════════════════
@@ -67,7 +70,8 @@ FEATURES
 ✓ Drei Listen: gegenseitig / folgt nicht zurück / ich folge nicht
 ✓ Analytics-Charts aus Listendaten
 ✓ Bot-Heuristiken mit optionalen Entfolgen-/Remove-Aktionen
-✓ Folgen und Entfolgen direkt im Popup
+✓ Folgen, Entfolgen und Entfernen über das geöffnete Profil (Safe) oder optional direkt auf Instagram
+✓ Feste Limits und Pausen für Instagram
 ✓ Profilbilder mit Fallback
 ✓ Suche in jeder Liste
 ✓ JSON-Export
@@ -82,8 +86,9 @@ DATENSCHUTZ
 ═══════════════════════════════════════
 
 Berechtigungen nur so weit nötig:
-• Zugriff auf instagram.com (und Bild-CDNs) für Listen und Avatare bei bestehendem Login
-• Storage für Sprache und letztes lokales Analyse-Ergebnis
+• Zugriff auf instagram.com (und Bild-CDNs), github.com, api.github.com, bsky.app und public.api.bsky.app für Listen und Avatare
+• Storage für Einstellungen (Sprache, Safe/Direkt, genauere Bot-Scores), Merker zu geöffneten Profilen, letztes Ergebnis pro Seite, Analyse-Status mit letzter Fehlermeldung und Instagram-Schutzstatus (Pause, Zeitpunkte von Aktionen, Start und Ende der letzten Analyse)
+• Cookies: liest nur ds_user_id und csrftoken auf instagram.com, um den eingeloggten Account zu erkennen; sie werden nicht gespeichert
 • Active Tab / Scripting zur Kommunikation mit dem Website-Tab
 
 Es gibt kein Backend, das deine Follower-Listen empfängt. Die Nutzung der Instagram-Website unterliegt weiter den Regeln von Meta.
