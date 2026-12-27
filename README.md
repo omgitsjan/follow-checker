@@ -154,7 +154,7 @@ node scripts/package-zip.mjs
 
 ## Changelog
 
-- **Unreleased** – Account safety on Instagram: stop at the first refusal and pause for 24 hours, limits for follow/unfollow/remove, 60 minutes between analyses (10 after a failed or cancelled one), slower list loading, 20,000-account cap, profile lookups off by default, no request when the popup opens, analyses can be cancelled. See [Account safety limits](#account-safety-limits).
+- **1.5.0** – Account safety on Instagram: stop at the first refusal and pause for 24 hours, limits for follow/unfollow/remove, 60 minutes between analyses (10 after a failed or cancelled one), slower list loading, 20,000-account cap, profile lookups off by default, no request when the popup opens, analyses can be cancelled. See [Account safety limits](#account-safety-limits).
 - **1.4.1** – Fix "Could not detect your account" on Instagram. Account detection now tries several sources in turn (ds_user_id cookie via the `cookies` permission when HttpOnly, Instagram's page modules and inline JSON, the viewer GraphQL query, the edit-profile form data, the profile GraphQL query) instead of relying on `/api/v1/users/{id}/info/`, which Instagram now rejects on the web ("useragent mismatch"). If only the account id can be found, the analysis still runs.
 - **1.4.0** – GitHub & Bluesky, Instagram page bridge, safe unfollow mode.
 

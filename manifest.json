@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Follow Checker",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "description": "Follow relationships on Instagram, GitHub, and Bluesky. Session-only, unofficial.",
   "permissions": ["activeTab", "scripting", "storage", "cookies"],
   "host_permissions": [
