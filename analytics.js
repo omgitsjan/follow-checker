@@ -263,7 +263,7 @@ function drawDoughnut(canvas, segments, options = {}) {
     ctx.fillStyle = "#2e2e3a";
     ctx.fill();
     ctx.fillStyle = "#9a9aab";
-    ctx.font = "600 11px Segoe UI, system-ui, sans-serif";
+    ctx.font = "600 12px Segoe UI, system-ui, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText("—", cx, cy);
@@ -294,8 +294,8 @@ function drawDoughnut(canvas, segments, options = {}) {
     ctx.fillText(String(options.centerText), cx, cy - 6);
     if (options.centerSub) {
       ctx.fillStyle = "#9a9aab";
-      ctx.font = "600 9px Segoe UI, system-ui, sans-serif";
-      ctx.fillText(String(options.centerSub), cx, cy + 10);
+      ctx.font = "500 12px Segoe UI, system-ui, sans-serif";
+      ctx.fillText(String(options.centerSub), cx, cy + 11);
     }
   }
 }
